@@ -33,9 +33,10 @@ func run() error {
 	}()
 
 	router := http.NewRouter(http.Usecases{
-		CreateAd: usecase.NewCreateAdFunc(adDAO),
-		GetAd:    usecase.NewGetAdByIDFunc(adDAO),
-		ListAds:  usecase.NewListAdsFunc(adDAO),
+		CreateAd:     usecase.NewCreateAdFunc(adDAO),
+		GetAd:        usecase.NewGetAdByIDFunc(adDAO),
+		ListAds:      usecase.NewListAdsFunc(adDAO),
+		DeleteAdById: usecase.NewDeleteAdByIDFunc(adDAO),
 	})
 
 	return httpserver.Run(ctx, cfg.HTTPAddr, router)

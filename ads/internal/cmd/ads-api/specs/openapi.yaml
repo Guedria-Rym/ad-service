@@ -116,6 +116,28 @@ paths:
         "500":
           description: Unexpected server error.
 
+    delete:
+      summary: Delete an ad
+      operationId: deleteAd
+      tags: [ads]
+      parameters:
+        - name: adID
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          example: 1
+      responses:
+        "204":
+          description: Ad deleted.
+        "400":
+          description: adID is not a valid integer.
+        "404":
+          description: No ad exists with this ID.
+        "500":
+          description: Unexpected server error.
+
 components:
   securitySchemes:
     userID:
