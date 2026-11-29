@@ -12,6 +12,7 @@ type Usecases struct {
 	ListAds      usecase.ListAdsFunc
 	GetAd        usecase.GetAdByIDFunc
 	CreateAd     usecase.CreateAdFunc
+	ImportAds    usecase.ImportAdsFunc
 	DeleteAdById usecase.DeleteAdByIDFunc
 }
 
@@ -22,7 +23,7 @@ func NewRouter(usecases Usecases) http.Handler {
 	mux.Handle("GET /ads", handlerListAds(usecases.ListAds))
 	mux.Handle("GET /ads/{adID}", handlerGetAd(usecases.GetAd))
 	mux.Handle("POST /ads", middleware.RequireAuth(handlerCreateAd(usecases.CreateAd)))
-	mux.Handle("POST /ads/import", middleware.RequireAuth(handlerImportAds(usecases.CreateAd)))
+	mux.Handle("POST /ads/import", middleware.RequireAuth(handlerImportAds(usecases.ImportAds)))
 	mux.Handle("DELETE /ads/{adID}", handlerDeleteAd(usecases.DeleteAdById))
 
 	mux.HandleFunc("GET /health", func(rw http.ResponseWriter, _ *http.Request) {

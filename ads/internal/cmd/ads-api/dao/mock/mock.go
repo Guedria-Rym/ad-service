@@ -52,6 +52,15 @@ func (m *Mock) CreateAd(ctx context.Context, req adsdao.CreateAdRequest) (domain
 	return adID, args.Error(1)
 }
 
+// CreateAds returns the identifiers and the error set on the mock.
+func (m *Mock) CreateAds(ctx context.Context, reqs []adsdao.CreateAdRequest) ([]domain.AdID, error) {
+	args := m.Called(ctx, reqs)
+
+	ids, _ := args.Get(0).([]domain.AdID)
+
+	return ids, args.Error(1)
+}
+
 // DeleteAdByID returns the error set on the mock.
 func (m *Mock) DeleteAdByID(ctx context.Context, id domain.AdID) error {
 	return m.Called(ctx, id).Error(0)

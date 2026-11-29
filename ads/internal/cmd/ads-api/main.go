@@ -37,6 +37,7 @@ func run() error {
 
 	router := http.NewRouter(http.Usecases{
 		CreateAd:     usecase.NewCreateAdFunc(adDAO),
+		ImportAds:    usecase.NewImportAdsFunc(adDAO),
 		GetAd:        usecase.NewGetAdByIDFunc(adDAO, userClient),
 		ListAds:      usecase.NewListAdsFunc(adDAO),
 		DeleteAdById: usecase.NewDeleteAdByIDFunc(adDAO),

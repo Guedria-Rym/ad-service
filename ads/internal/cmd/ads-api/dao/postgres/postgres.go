@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -167,15 +168,79 @@ func (d *DAO) CreateAd(ctx context.Context, req adsdao.CreateAdRequest) (domain.
 	var id domain.AdID
 	err := d.runner().QueryRowContext(ctx, query, req.Title, req.PriceCents, req.PhotoURL, string(req.OwnerID)).Scan(&id)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-			return 0, fmt.Errorf("unable to create ad: %w", adsdao.ErrUnknownOwner)
-		}
-
-		return 0, fmt.Errorf("unable to create ad: %w", err)
+		return 0, fmt.Errorf("unable to create ad: %w", translateInsertError(err))
 	}
 
 	return id, nil
+}
+
+// CreateAds inserts every ad in a single statement and returns the generated identifiers in the order of reqs.
+//
+// The rows are passed as one array per column and expanded with unnest, so the statement always has 4 parameters
+// whatever the number of ads (PostgreSQL caps a statement at 65535 parameters).
+func (d *DAO) CreateAds(ctx context.Context, reqs []adsdao.CreateAdRequest) ([]domain.AdID, error) {
+	if len(reqs) == 0 {
+		return []domain.AdID{}, nil
+	}
+
+	// Rows are inserted in the order of reqs (ORDER BY ord), so the sequence hands them increasing identifiers.
+	// RETURNING itself does not guarantee any order, which is why the identifiers are sorted below.
+	const query = `
+		INSERT INTO ads (title, price_cents, photo_url, user_id)
+		SELECT t.title, t.price_cents, t.photo_url, t.user_id
+		FROM unnest($1::text[], $2::bigint[], $3::text[], $4::uuid[])
+			WITH ORDINALITY AS t(title, price_cents, photo_url, user_id, ord)
+		ORDER BY t.ord
+		RETURNING id`
+
+	titles := make([]string, len(reqs))
+	pricesCents := make([]int64, len(reqs))
+	photoURLs := make([]string, len(reqs))
+	ownerIDs := make([]string, len(reqs))
+	for i, req := range reqs {
+		titles[i] = req.Title
+		pricesCents[i] = req.PriceCents
+		photoURLs[i] = req.PhotoURL
+		ownerIDs[i] = string(req.OwnerID)
+	}
+
+	rows, err := d.runner().QueryContext(ctx, query, titles, pricesCents, photoURLs, ownerIDs)
+	if err != nil {
+		return nil, fmt.Errorf("unable to create ads: %w", translateInsertError(err))
+	}
+	defer func() { _ = rows.Close() }()
+
+	ids := make([]domain.AdID, 0, len(reqs))
+	for rows.Next() {
+		var id domain.AdID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("unable to read created ad id: %w", err)
+		}
+
+		ids = append(ids, id)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("unable to create ads: %w", translateInsertError(err))
+	}
+
+	if len(ids) != len(reqs) {
+		return nil, fmt.Errorf("unable to create ads: %d ads requested, %d created", len(reqs), len(ids))
+	}
+
+	slices.Sort(ids)
+
+	return ids, nil
+}
+
+// translateInsertError maps the PostgreSQL errors an insert can raise to the DAO sentinel errors.
+func translateInsertError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return adsdao.ErrUnknownOwner
+	}
+
+	return err
 }
 
 // DeleteAdByID deletes a single ad, or returns dao.ErrNotFound.

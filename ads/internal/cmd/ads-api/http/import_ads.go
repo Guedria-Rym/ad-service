@@ -17,7 +17,7 @@ type importAdsResponse struct {
 	IDs []int64 `json:"ids"`
 }
 
-func handlerImportAds(createAd usecase.CreateAdFunc) http.HandlerFunc {
+func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		var body importAdsBody
 		err := decodeBody(r, &body)
@@ -26,32 +26,33 @@ func handlerImportAds(createAd usecase.CreateAdFunc) http.HandlerFunc {
 			return
 		}
 
-		// Every price is validated before any ad is created, so an invalid item never leaves a partial import behind.
-		pricesCents := make([]int64, len(body.Ads))
+		ads := make([]usecase.ImportedAd, len(body.Ads))
 		for i, item := range body.Ads {
-			pricesCents[i], err = item.priceCents()
+			priceCents, err := item.priceCents()
 			if err != nil {
 				rw.WriteHeader(http.StatusBadRequest)
 				return
 			}
+
+			ads[i] = usecase.ImportedAd{
+				Title:      item.Title,
+				PriceCents: priceCents,
+				PhotoURL:   item.PhotoURL,
+			}
 		}
 
-		ownerID := domain.UserID(middleware.UserIDFromRequest(r))
-		ids := make([]int64, 0, len(body.Ads))
+		adIDs, err := importAds(r.Context(), usecase.ImportAdsRequest{
+			OwnerID: domain.UserID(middleware.UserIDFromRequest(r)),
+			Ads:     ads,
+		})
+		if err != nil {
+			rw.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 
-		for i, item := range body.Ads {
-			adID, err := createAd(r.Context(), usecase.CreateAdRequest{
-				Title:      item.Title,
-				PriceCents: pricesCents[i],
-				PhotoURL:   item.PhotoURL,
-				OwnerID:    ownerID,
-			})
-			if err != nil {
-				rw.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-
-			ids = append(ids, int64(adID))
+		ids := make([]int64, len(adIDs))
+		for i, id := range adIDs {
+			ids[i] = int64(id)
 		}
 
 		rw.Header().Set("Content-Type", "application/json")

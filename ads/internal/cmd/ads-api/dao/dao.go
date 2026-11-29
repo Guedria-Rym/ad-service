@@ -10,6 +10,9 @@ import (
 type Store interface {
 	// CreateAd inserts an ad and returns its generated identifier.
 	CreateAd(ctx context.Context, req CreateAdRequest) (domain.AdID, error)
+	// CreateAds inserts several ads in a single statement, so either all of them are created or none is. It returns
+	// the generated identifiers in the order of reqs.
+	CreateAds(ctx context.Context, reqs []CreateAdRequest) ([]domain.AdID, error)
 	// GetAdByID returns a single ad, or ErrNotFound.
 	GetAdByID(ctx context.Context, id domain.AdID) (domain.Ad, error)
 	// SearchAds returns all ads matching the filters.

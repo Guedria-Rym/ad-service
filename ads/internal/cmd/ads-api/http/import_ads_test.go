@@ -16,7 +16,7 @@ import (
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
 )
 
-func newImportAdsServer(fn usecase.CreateAdFunc) *httptest.Server {
+func newImportAdsServer(fn usecase.ImportAdsFunc) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.Handle("POST /ads/import", middleware.RequireAuth(handlerImportAds(fn)))
 	return httptest.NewServer(mux)
@@ -24,12 +24,8 @@ func newImportAdsServer(fn usecase.CreateAdFunc) *httptest.Server {
 
 func TestHandlerImportAds(t *testing.T) {
 	t.Run("returns 201 with all generated IDs on success", func(t *testing.T) {
-		ids := []domain.AdID{10, 11, 12}
-		call := 0
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			id := ids[call]
-			call++
-			return id, nil
+		srv := newImportAdsServer(func(_ context.Context, _ usecase.ImportAdsRequest) ([]domain.AdID, error) {
+			return []domain.AdID{10, 11, 12}, nil
 		})
 		defer srv.Close()
 
@@ -48,31 +44,36 @@ func TestHandlerImportAds(t *testing.T) {
 		assert.Equal(t, []int64{10, 11, 12}, got.IDs)
 	})
 
-	t.Run("passes authenticated user ID as owner for every ad", func(t *testing.T) {
-		var received []usecase.CreateAdRequest
-		srv := newImportAdsServer(func(_ context.Context, req usecase.CreateAdRequest) (domain.AdID, error) {
+	t.Run("passes every ad and the authenticated user ID as owner to the usecase in one call", func(t *testing.T) {
+		var received []usecase.ImportAdsRequest
+		srv := newImportAdsServer(func(_ context.Context, req usecase.ImportAdsRequest) ([]domain.AdID, error) {
 			received = append(received, req)
-			return domain.AdID(len(received)), nil
+			return []domain.AdID{1, 2}, nil
 		})
 		defer srv.Close()
 
-		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
+		body := map[string]any{"ads": []map[string]any{
+			{"title": "bike", "price_cents": 5000, "photo_url": "https://example.com/bike.jpg"},
+			{"title": "scooter", "price": 80.5, "photo_url": "https://example.com/scooter.jpg"},
 		}}
 		resp := postJSON(t, srv.URL+"/ads/import", body, "user-42")
 		defer resp.Body.Close()
 
 		require.Equal(t, http.StatusCreated, resp.StatusCode)
-		require.Len(t, received, 2)
-		assert.Equal(t, domain.UserID("user-42"), received[0].OwnerID)
-		assert.Equal(t, domain.UserID("user-42"), received[1].OwnerID)
+		require.Len(t, received, 1)
+		assert.Equal(t, usecase.ImportAdsRequest{
+			OwnerID: "user-42",
+			Ads: []usecase.ImportedAd{
+				{Title: "bike", PriceCents: 5000, PhotoURL: "https://example.com/bike.jpg"},
+				{Title: "scooter", PriceCents: 8050, PhotoURL: "https://example.com/scooter.jpg"},
+			},
+		}, received[0])
 	})
 
 	t.Run("returns 201 with empty IDs when body has no ads", func(t *testing.T) {
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			t.Fatal("usecase should not be called")
-			return 0, nil
+		srv := newImportAdsServer(func(_ context.Context, req usecase.ImportAdsRequest) ([]domain.AdID, error) {
+			assert.Empty(t, req.Ads)
+			return []domain.AdID{}, nil
 		})
 		defer srv.Close()
 
@@ -83,13 +84,14 @@ func TestHandlerImportAds(t *testing.T) {
 
 		var got importAdsResponse
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
+		assert.NotNil(t, got.IDs)
 		assert.Empty(t, got.IDs)
 	})
 
 	t.Run("returns 401 when Authorization header is missing", func(t *testing.T) {
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
+		srv := newImportAdsServer(func(_ context.Context, _ usecase.ImportAdsRequest) ([]domain.AdID, error) {
 			t.Fatal("usecase should not be called")
-			return 0, nil
+			return nil, nil
 		})
 		defer srv.Close()
 
@@ -100,9 +102,9 @@ func TestHandlerImportAds(t *testing.T) {
 	})
 
 	t.Run("returns 400 on invalid body", func(t *testing.T) {
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
+		srv := newImportAdsServer(func(_ context.Context, _ usecase.ImportAdsRequest) ([]domain.AdID, error) {
 			t.Fatal("usecase should not be called")
-			return 0, nil
+			return nil, nil
 		})
 		defer srv.Close()
 
@@ -117,10 +119,10 @@ func TestHandlerImportAds(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 
-	t.Run("returns 400 without creating any ad when one price is inconsistent", func(t *testing.T) {
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
+	t.Run("returns 400 without calling the usecase when one price is inconsistent", func(t *testing.T) {
+		srv := newImportAdsServer(func(_ context.Context, _ usecase.ImportAdsRequest) ([]domain.AdID, error) {
 			t.Fatal("usecase should not be called")
-			return 0, nil
+			return nil, nil
 		})
 		defer srv.Close()
 
@@ -134,26 +136,18 @@ func TestHandlerImportAds(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 
-	t.Run("returns 500 and stops on first usecase error", func(t *testing.T) {
-		call := 0
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			call++
-			if call == 2 {
-				return 0, errors.New("db down")
-			}
-			return domain.AdID(call), nil
+	t.Run("returns 500 when the usecase errors", func(t *testing.T) {
+		srv := newImportAdsServer(func(_ context.Context, _ usecase.ImportAdsRequest) ([]domain.AdID, error) {
+			return nil, errors.New("db down")
 		})
 		defer srv.Close()
 
 		body := importAdsBody{Ads: []createAdBody{
 			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
-			{Title: "car", PriceCents: new(int64(200000)), PhotoURL: "https://example.com/car.jpg"},
 		}}
 		resp := postJSON(t, srv.URL+"/ads/import", body, "user-1")
 		defer resp.Body.Close()
 
 		assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
-		assert.Equal(t, 2, call)
 	})
 }
