@@ -42,7 +42,7 @@ func postJSON(t *testing.T, url string, body any, authHeader string) *http.Respo
 func TestHandlerCreateAd(t *testing.T) {
 	validBody := createAdBody{
 		Title:      "mountain bike",
-		PriceCents: 15000,
+		PriceCents: new(int64(15000)),
 		PhotoURL:   "https://example.com/bike.jpg",
 	}
 
@@ -80,6 +80,54 @@ func TestHandlerCreateAd(t *testing.T) {
 		assert.Equal(t, int64(15000), received.PriceCents)
 		assert.Equal(t, "https://example.com/bike.jpg", received.PhotoURL)
 	})
+
+	t.Run("accepts the price in euros", func(t *testing.T) {
+		var received usecase.CreateAdRequest
+		srv := newCreateAdServer(func(_ context.Context, req usecase.CreateAdRequest) (domain.AdID, error) {
+			received = req
+			return domain.AdID(1), nil
+		})
+		defer srv.Close()
+
+		resp := postJSON(t, srv.URL+"/ads", map[string]any{"title": "bike", "price": 19.99, "photo_url": "p"}, "user-1")
+		defer resp.Body.Close()
+
+		assert.Equal(t, http.StatusCreated, resp.StatusCode)
+		assert.Equal(t, int64(1999), received.PriceCents)
+	})
+
+	t.Run("accepts price and price_cents when they match", func(t *testing.T) {
+		var received usecase.CreateAdRequest
+		srv := newCreateAdServer(func(_ context.Context, req usecase.CreateAdRequest) (domain.AdID, error) {
+			received = req
+			return domain.AdID(1), nil
+		})
+		defer srv.Close()
+
+		resp := postJSON(t, srv.URL+"/ads", map[string]any{"title": "bike", "price": 150, "price_cents": 15000, "photo_url": "p"}, "user-1")
+		defer resp.Body.Close()
+
+		assert.Equal(t, http.StatusCreated, resp.StatusCode)
+		assert.Equal(t, int64(15000), received.PriceCents)
+	})
+
+	for name, body := range map[string]map[string]any{
+		"price and price_cents differ":   {"title": "bike", "price": 150, "price_cents": 14999, "photo_url": "p"},
+		"price has more than 2 decimals": {"title": "bike", "price": 10.999, "photo_url": "p"},
+	} {
+		t.Run("returns 400 when "+name, func(t *testing.T) {
+			srv := newCreateAdServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
+				t.Fatal("usecase should not be called")
+				return 0, nil
+			})
+			defer srv.Close()
+
+			resp := postJSON(t, srv.URL+"/ads", body, "user-1")
+			defer resp.Body.Close()
+
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		})
+	}
 
 	t.Run("returns 401 when Authorization header is missing", func(t *testing.T) {
 		srv := newCreateAdServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
