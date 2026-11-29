@@ -320,3 +320,60 @@ func TestDeleteAdByID(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
+
+func TestCountRecentAds(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("counts the ads of the owner created in the window", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectQuery(`SELECT count\(\*\) FROM ads WHERE user_id = \$1::uuid AND created_at > now\(\) - make_interval\(secs => \$2\)`).
+			WithArgs("user-1", float64(86400)).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+
+		got, err := dao.CountRecentAds(ctx, "user-1", 24*time.Hour)
+
+		require.NoError(t, err)
+		assert.Equal(t, 3, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns error on failure", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		boom := errors.New("db down")
+		mock.ExpectQuery("SELECT count").WillReturnError(boom)
+
+		_, err := dao.CountRecentAds(ctx, "user-1", 24*time.Hour)
+
+		assert.ErrorIs(t, err, boom)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestLockOwnerPublications(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("takes a transaction advisory lock keyed on the owner", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectBegin()
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)`).
+			WithArgs("ads.publications:user-1").
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectRollback()
+
+		tx, err := dao.Begin(ctx)
+		require.NoError(t, err)
+
+		require.NoError(t, tx.LockOwnerPublications(ctx, "user-1"))
+		require.NoError(t, tx.Rollback())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("refuses to lock outside a transaction", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+
+		err := dao.LockOwnerPublications(ctx, "user-1")
+
+		require.Error(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}

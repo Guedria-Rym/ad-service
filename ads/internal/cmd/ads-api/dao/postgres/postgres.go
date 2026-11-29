@@ -233,6 +233,39 @@ func (d *DAO) CreateAds(ctx context.Context, reqs []adsdao.CreateAdRequest) ([]d
 	return ids, nil
 }
 
+// CountRecentAds returns how many ads the owner created in the last window, whatever the way they were created. The
+// window is evaluated with the database clock, the one that sets created_at.
+func (d *DAO) CountRecentAds(ctx context.Context, ownerID domain.UserID, window time.Duration) (int, error) {
+	const query = `
+		SELECT count(*)
+		FROM ads
+		WHERE user_id = $1::uuid
+		  AND created_at > now() - make_interval(secs => $2)`
+
+	var count int
+	if err := d.runner().QueryRowContext(ctx, query, string(ownerID), window.Seconds()).Scan(&count); err != nil {
+		return 0, fmt.Errorf("unable to count recent ads: %w", err)
+	}
+
+	return count, nil
+}
+
+// LockOwnerPublications takes a transaction-level advisory lock keyed on the owner. PostgreSQL releases it on
+// commit or rollback, so it must be called inside a transaction: outside of one it would be released at once.
+func (d *DAO) LockOwnerPublications(ctx context.Context, ownerID domain.UserID) error {
+	if d.tx == nil {
+		return errors.New("unable to lock owner publications outside a transaction")
+	}
+
+	const query = `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`
+
+	if _, err := d.tx.ExecContext(ctx, query, "ads.publications:"+string(ownerID)); err != nil {
+		return fmt.Errorf("unable to lock owner publications: %w", err)
+	}
+
+	return nil
+}
+
 // translateInsertError maps the PostgreSQL errors an insert can raise to the DAO sentinel errors.
 func translateInsertError(err error) error {
 	var pgErr *pgconn.PgError

@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
@@ -64,6 +65,18 @@ func (m *Mock) CreateAds(ctx context.Context, reqs []adsdao.CreateAdRequest) ([]
 // DeleteAdByID returns the error set on the mock.
 func (m *Mock) DeleteAdByID(ctx context.Context, id domain.AdID) error {
 	return m.Called(ctx, id).Error(0)
+}
+
+// CountRecentAds returns the count and the error set on the mock.
+func (m *Mock) CountRecentAds(ctx context.Context, ownerID domain.UserID, window time.Duration) (int, error) {
+	args := m.Called(ctx, ownerID, window)
+
+	return args.Int(0), args.Error(1)
+}
+
+// LockOwnerPublications returns the error set on the mock.
+func (m *Mock) LockOwnerPublications(ctx context.Context, ownerID domain.UserID) error {
+	return m.Called(ctx, ownerID).Error(0)
 }
 
 // Begin returns the mock itself as the transaction, so expectations stay set on a single object, and the error set on the mock.

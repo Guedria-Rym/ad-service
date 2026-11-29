@@ -65,6 +65,9 @@ paths:
 
     post:
       summary: Create an ad
+      description: >
+        Refused with a 429 when the user already has 5 ads created in the last 24 hours (rolling window). Ads created
+        by the bulk import count in these 5, but the bulk import itself is not limited.
       operationId: createAd
       tags: [ads]
       security:
@@ -86,6 +89,8 @@ paths:
           description: Malformed or unknown request body field, invalid `price`, or `price` and `price_cents` that do not match.
         "401":
           description: Missing Authorization header.
+        "429":
+          description: The user already has 5 ads created in the last 24 hours.
         "500":
           description: Unexpected server error.
 

@@ -2,6 +2,7 @@ package dao
 
 import (
 	"context"
+	"time"
 
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
 )
@@ -19,6 +20,8 @@ type Store interface {
 	SearchAds(ctx context.Context, req SearchAdsRequest) ([]domain.Ad, error)
 	// DeleteAdByID deletes a single ad, or returns ErrNotFound.
 	DeleteAdByID(ctx context.Context, id domain.AdID) error
+	// CountRecentAds returns how many ads the owner created in the last window, through CreateAd or CreateAds.
+	CountRecentAds(ctx context.Context, ownerID domain.UserID, window time.Duration) (int, error)
 }
 
 // DAO stores and retrieves ads.
@@ -31,6 +34,10 @@ type DAO interface {
 // Tx is a Store scoped to an opened transaction.
 type Tx interface {
 	Store
+	// LockOwnerPublications blocks until no other transaction holds the publication lock of the owner, then holds it
+	// until this transaction ends. It serializes the publications of a single user, so that a count followed by an
+	// insert cannot be raced by a concurrent request of the same user.
+	LockOwnerPublications(ctx context.Context, ownerID domain.UserID) error
 	// Commit applies every change made through the transaction.
 	Commit() error
 	// Rollback discards every change made through the transaction. Calling it on an already committed transaction does nothing, so `defer func() { _ = tx.Rollback() }()` is a safe guard.
