@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
@@ -109,17 +110,29 @@ func (d *DAO) Rollback() error {
 }
 
 // SearchAds returns all ads matching the filters.
+//
+// user_id is compared as a uuid, not cast to text, so that the index on user_id can serve the filter.
 func (d *DAO) SearchAds(ctx context.Context, req adsdao.SearchAdsRequest) ([]domain.Ad, error) {
 	const query = `
 		SELECT ` + adColumns + `
 		FROM ads
-		WHERE ($1 = '' OR user_id::text = $1)
+		WHERE ($1::uuid IS NULL OR user_id = $1::uuid)
 		  AND ($2 = 0 OR price_cents >= $2)
 		  AND ($3 = 0 OR price_cents <= $3)
 		  AND ($4 = '' OR title ILIKE '%' || $4 || '%')`
 
+	// A NULL owner means no filter on it.
+	var ownerID pgtype.UUID
+	if req.OwnerID != "" {
+		if err := ownerID.Scan(string(req.OwnerID)); err != nil {
+			// Not a uuid, so no ad can belong to it. Answer an empty list, as the former text comparison did,
+			// instead of letting the uuid cast fail in the database.
+			return nil, nil
+		}
+	}
+
 	rows, err := d.runner().QueryContext(ctx, query,
-		req.OwnerID,
+		ownerID,
 		req.MinPriceCents,
 		req.MaxPriceCents,
 		req.Title,
