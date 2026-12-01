@@ -4,7 +4,7 @@ Contrat détaillé : `ads/internal/cmd/ads-api/specs/openapi.yaml`.
 
 | Route                | Auth | Rôle |
 |----------------------|------|------|
-| `GET /ads`           | non  | Recherche (`title`, `user_id`, `min/max_price_cents`), sans pagination |
+| `GET /ads`           | non  | Recherche (`title`, `user_id`, `min/max_price` en euros, `min/max_price_cents` déprécié), sans pagination |
 | `GET /ads/{id}`      | non  | Une annonce + `username` du propriétaire (users-api) |
 | `POST /ads`          | oui  | Création, quota de 5 annonces / 24 h glissantes (429) |
 | `POST /ads/import`   | oui  | Création en masse, tout ou rien, hors quota |

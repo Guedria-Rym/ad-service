@@ -37,9 +37,30 @@ paths:
           schema:
             type: string
           example: "00000000-0000-0000-0000-000000000001"
+        - name: min_price
+          in: query
+          description: >
+            Inclusive lower bound on the price, in euros with at most 2 decimals. 0 means no lower bound. When
+            `min_price_cents` is also given, both must describe the same amount.
+          schema:
+            type: number
+            format: double
+            minimum: 0
+          example: 50
+        - name: max_price
+          in: query
+          description: >
+            Inclusive upper bound on the price, in euros with at most 2 decimals. 0 means no upper bound. When
+            `max_price_cents` is also given, both must describe the same amount.
+          schema:
+            type: number
+            format: double
+            minimum: 0
+          example: 500
         - name: min_price_cents
           in: query
-          description: Inclusive lower bound on the price (in cents). 0 means no lower bound.
+          deprecated: true
+          description: Deprecated, use `min_price`. Inclusive lower bound on the price (in cents). 0 means no lower bound.
           schema:
             type: integer
             format: int64
@@ -47,7 +68,8 @@ paths:
           example: 5000
         - name: max_price_cents
           in: query
-          description: Inclusive upper bound on the price (in cents). 0 means no upper bound.
+          deprecated: true
+          description: Deprecated, use `max_price`. Inclusive upper bound on the price (in cents). 0 means no upper bound.
           schema:
             type: integer
             format: int64
@@ -61,7 +83,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListAdsResponse"
         "400":
-          description: Invalid query parameter (e.g. non-numeric price).
+          description: >
+            Invalid query parameter (e.g. non-numeric price, price with more than 2 decimals, or a bound in euros
+            that does not match its `_cents` counterpart).
 
     post:
       summary: Create an ad

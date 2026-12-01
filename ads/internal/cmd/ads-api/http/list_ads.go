@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -41,6 +42,34 @@ func adToListAdsItem(a domain.Ad) listAdsItem {
 	}
 }
 
+// priceFilterCents returns the price bound in cents described by the query parameter name, in euros, and its
+// deprecated counterpart name_cents, in cents. When both are given they must describe the same amount (see
+// resolvePriceCents). When none is given the bound is 0, which means no bound.
+func priceFilterCents(q url.Values, name string) (int64, error) {
+	var price *json.Number
+	if raw := q.Get(name); raw != "" {
+		n := json.Number(raw)
+		price = &n
+	}
+
+	var priceCents *int64
+	if raw := q.Get(name + "_cents"); raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("%s_cents %q is not an integer", name, raw)
+		}
+
+		priceCents = &v
+	}
+
+	cents, err := resolvePriceCents(price, priceCents)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", name, err)
+	}
+
+	return cents, nil
+}
+
 func handlerListAds(listAds usecase.ListAdsFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -54,25 +83,20 @@ func handlerListAds(listAds usecase.ListAdsFunc) http.HandlerFunc {
 			req.OwnerID = ownerID
 		}
 
-		if raw := q.Get("min_price_cents"); raw != "" {
-			v, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
-				problem.Write(rw, r, problemInvalidQuery, fmt.Sprintf("min_price_cents %q is not an integer", raw))
-				return
-			}
-
-			req.MinPriceCents = v
+		minPriceCents, err := priceFilterCents(q, "min_price")
+		if err != nil {
+			problem.Write(rw, r, problemInvalidQuery, err.Error())
+			return
 		}
 
-		if raw := q.Get("max_price_cents"); raw != "" {
-			v, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
-				problem.Write(rw, r, problemInvalidQuery, fmt.Sprintf("max_price_cents %q is not an integer", raw))
-				return
-			}
-
-			req.MaxPriceCents = v
+		maxPriceCents, err := priceFilterCents(q, "max_price")
+		if err != nil {
+			problem.Write(rw, r, problemInvalidQuery, err.Error())
+			return
 		}
+
+		req.MinPriceCents = minPriceCents
+		req.MaxPriceCents = maxPriceCents
 
 		ads, err := listAds(r.Context(), req)
 		if err != nil {

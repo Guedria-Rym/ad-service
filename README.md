@@ -39,7 +39,7 @@ There are 2 entities in this sample:
 |--------|---------------|------|-----------------------------------------------------------------------------------|
 | `POST` | `/ads`        | yes | Create an ad (at most 5 per user per rolling 24h, see `429`)                      |
 | `GET` | `/ads/{id}`   | no | Get a single ad, with its owner's `username` (from the identity service)          |
-| `GET` | `/ads`        | no | List ads (filterable by `title`, `user_id`, `min_price_cents`, `max_price_cents`) |
+| `GET` | `/ads`        | no | List ads (filterable by `title`, `user_id`, `min_price`, `max_price`) |
 | `POST` | `/ads/import` | yes | Bulk ad import                                                                    |
 
 ```bash
@@ -47,7 +47,7 @@ There are 2 entities in this sample:
 curl -s -v http://localhost:8080/health
 
 # List ads (with optional filters)
-curl -s 'http://localhost:8080/ads?title=bike&min_price_cents=1000'
+curl -s 'http://localhost:8080/ads?title=bike&min_price=10'
 
 # Get a single ad
 curl -s http://localhost:8080/ads/1
