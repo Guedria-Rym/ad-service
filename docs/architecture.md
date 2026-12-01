@@ -2,18 +2,18 @@
 
 ```
 ads/internal/cmd/ads-api/
-├── main.go      # câblage : config → DAO → usecases → router → serveur
-├── http/        # handlers, DTO JSON, router, catalogue d'erreurs (problems.go)
-├── usecase/     # logique métier, une fonction par cas d'usage
+├── main.go      # wiring: config → DAO → usecases → router → server
+├── http/        # handlers, JSON DTOs, router, error catalog (problems.go)
+├── usecase/     # business logic, one function per use case
 ├── domain/      # Ad, AdID, UserID
-└── dao/         # interfaces Store / DAO / Tx + erreurs sentinelles
-    ├── mock/    # mock testify
-    └── postgres/  # implémentation SQL + migrations
+└── dao/         # Store / DAO / Tx interfaces + sentinel errors
+    ├── mock/    # testify mock
+    └── postgres/  # SQL implementation + migrations
 common/          # httpserver, middleware (auth), problem (RFC 9457), model
-users/           # client du service d'identité (lecture seule)
+users/           # identity service client (read-only)
 ```
 
-**Usecase** : type func exporté + struct privée qui porte les dépendances + constructeur.
+**Usecase**: exported func type + private struct holding the dependencies + constructor.
 ```go
 type GetAdByIDFunc func(ctx context.Context, id domain.AdID) (domain.Ad, error)
 type getAdByID struct{ adDAO adsdao.DAO }
@@ -22,10 +22,10 @@ func NewGetAdByIDFunc(adDAO adsdao.DAO) GetAdByIDFunc {
     return getAdByID{adDAO: adDAO}.getAdByID
 }
 ```
-Le handler ne dépend que du type func, ce qui permet de le remplacer par une closure en test.
+The handler only depends on the func type, which lets tests replace it with a closure.
 
-**DAO** : `DAO` et `Tx` embarquent `Store`. `postgres.DAO` sert à la fois de pool et de transaction (`runner()`). Erreurs : `ErrNotFound`, `ErrUnknownOwner`.
+**DAO**: `DAO` and `Tx` embed `Store`. `postgres.DAO` serves both as the pool and as a transaction (`runner()`). Errors: `ErrNotFound`, `ErrUnknownOwner`.
 
-**Erreurs HTTP** : format RFC 9457 via `common/problem`. `ErrNotFound` → 404, `ErrUnknownOwner` → 400, `ErrQuotaExceeded` → 429, le reste → 500 (`problem.WriteInternal`, qui logge sans exposer).
+**HTTP errors**: RFC 9457 format through `common/problem`. `ErrNotFound` → 404, `ErrUnknownOwner` → 400, `ErrQuotaExceeded` → 429, anything else → 500 (`problem.WriteInternal`, which logs without exposing).
 
-**Concurrence** : une goroutine par requête. Usecases immuables, donc partagés sans verrou. Le quota est protégé par une transaction + un advisory lock Postgres par utilisateur.
+**Concurrency**: one goroutine per request. Usecases are immutable, so they are shared without locks. The quota is protected by a transaction + a per-user Postgres advisory lock.

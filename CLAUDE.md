@@ -1,13 +1,13 @@
 # ad-service
 
-API HTTP en Go 1.26 (stdlib `net/http`) autour des **annonces**.
+HTTP API in Go 1.26 (stdlib `net/http`) around **ads**.
 
-- Ce que fait l'app (routes, règles métier) : [docs/domain.md](docs/domain.md)
-- Comment c'est construit (couches, patterns) : [docs/architecture.md](docs/architecture.md)
-- Ajouter un endpoint : skill `/add-endpoint`
+- What the app does (routes, business rules): [docs/domain.md](docs/domain.md)
+- How it is built (layers, patterns): [docs/architecture.md](docs/architecture.md)
+- Add an endpoint: skill `/add-endpoint`
 
-## Règles
-- Dépendances vers l'intérieur uniquement : `http` → `usecase` → `dao` → `domain`.
-- Erreurs HTTP via `common/problem`, jamais de `WriteHeader(4xx/5xx)` nu, jamais d'erreur interne exposée.
-- Utilisateur authentifié : `middleware.UserIDFromRequest(r)`.
-- Toute modification du contrat d'API se reporte dans `ads/internal/cmd/ads-api/specs/openapi.yaml`.
+## Rules
+- Dependencies point inward only: `http` → `usecase` → `dao` → `domain`.
+- HTTP errors go through `common/problem`, never a bare `WriteHeader(4xx/5xx)`, never an exposed internal error.
+- Authenticated user: `middleware.UserIDFromRequest(r)`.
+- Any change to the API contract is reflected in `ads/internal/cmd/ads-api/specs/openapi.yaml`.

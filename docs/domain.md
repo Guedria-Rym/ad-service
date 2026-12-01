@@ -1,17 +1,17 @@
-# Ce que fait l'app
+# What the app does
 
-Contrat détaillé : `ads/internal/cmd/ads-api/specs/openapi.yaml`.
+Detailed contract: `ads/internal/cmd/ads-api/specs/openapi.yaml`.
 
-| Route                | Auth | Rôle |
+| Route                | Auth | Role |
 |----------------------|------|------|
-| `GET /ads`           | non  | Recherche (`title`, `user_id`, `min/max_price` en euros, `min/max_price_cents` déprécié), sans pagination |
-| `GET /ads/{id}`      | non  | Une annonce + `username` du propriétaire (users-api) |
-| `POST /ads`          | oui  | Création, quota de 5 annonces / 24 h glissantes (429) |
-| `POST /ads/import`   | oui  | Création en masse, tout ou rien, hors quota |
-| `DELETE /ads/{id}`   | oui  | Suppression, par le propriétaire uniquement (sinon 403) |
+| `GET /ads`           | no   | Search (`title`, `user_id`, `min/max_price` in euros, `min/max_price_cents` deprecated), no pagination |
+| `GET /ads/{id}`      | no   | One ad + its owner's `username` (users-api) |
+| `POST /ads`          | yes  | Creation, quota of 5 ads / rolling 24 h (429) |
+| `POST /ads/import`   | yes  | Bulk creation, all or nothing, outside the quota |
+| `DELETE /ads/{id}`   | yes  | Deletion, by the owner only (403 otherwise) |
 
-Règles :
-- **Auth fictive** : `Authorization` contient l'UUID de l'utilisateur, qui devient le propriétaire. UUID inconnu → 400 `unknown-owner`.
-- **Prix** : `price` (euros, 2 décimales max) et `price_cents` (déprécié). Si les deux sont envoyés, ils doivent correspondre. Stocké en centimes.
-- **Username** : si users-api échoue, l'annonce est renvoyée avec `username: null`.
-- **Quota** : compte aussi les annonces importées.
+Rules:
+- **Fake auth**: `Authorization` holds the user's UUID, who becomes the owner. Unknown UUID → 400 `unknown-owner`.
+- **Price**: `price` (euros, at most 2 decimals) and `price_cents` (deprecated). If both are sent, they must match. Stored in cents.
+- **Username**: if users-api fails, the ad is returned with `username: null`.
+- **Quota**: imported ads count too.

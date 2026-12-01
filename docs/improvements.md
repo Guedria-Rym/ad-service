@@ -1,50 +1,61 @@
-# Performances et améliorations
+# Performance and improvements
 
-## 1. Pagination de `GET /ads`
+## 1. Pagination of `GET /ads`
 
-**Constat** : la route renvoie toutes les annonces, sans limite, sur l'endpoint le plus sollicité.
+**Finding**: the route returns every ad, without limit, on the most heavily used endpoint.
 
-**Pistes**
-- pagination par curseur (`WHERE id > $cursor LIMIT n`) plutôt que `OFFSET`, qui relit toutes les lignes précédentes ;
-- `limit` (défaut 20, max 100), `cursor` et `next_cursor` dans la réponse ;
-- à annoncer aux clients : la liste ne sera plus complète par défaut.
+**Leads**
+- cursor pagination (`WHERE id > $cursor LIMIT n`) rather than `OFFSET`, which rereads every previous row;
+- `limit` (default 20, max 100), `cursor` and `next_cursor` in the response;
+- to announce to clients: the list will no longer be complete by default.
 
-## 2. Idempotence de l'import
+## 2. Import idempotency
 
-**Constat** : si la réponse est perdue après le commit, un retry crée des doublons.
+**Finding**: if the response is lost after the commit, a retry creates duplicates.
 
-**Fait** : insertion multiligne en une seule requête, dans une transaction (tout ou rien).
+**Done**: multi-row insert in a single statement, inside a transaction (all or nothing).
 
-**Pistes**
-- en-tête `Idempotency-Key` envoyé par le client, identique à chaque retry ;
-- table `import_requests (owner_id, idempotency_key, ad_ids)` avec clé primaire `(owner_id, idempotency_key)`, sans colonne ajoutée sur `ads` ;
-- `INSERT ... ON CONFLICT DO NOTHING` dans la même transaction : en cas de conflit, renvoyer les `ad_ids` déjà créés.
+**Leads**
+- `Idempotency-Key` header sent by the client, identical on every retry;
+- `import_requests (owner_id, idempotency_key, ad_ids)` table with primary key `(owner_id, idempotency_key)`, without adding a column to `ads`;
+- `INSERT ... ON CONFLICT DO NOTHING` in the same transaction: on conflict, return the `ad_ids` already created.
 
-## 3. Index de recherche
+## 3. Search indexes
 
-**Constat** : les filtres de `GET /ads` font un parcours complet de la table.
+**Finding**: the filters of `GET /ads` scan the whole table.
 
-**Fait**
-- index `(user_id, created_at)` pour le quota (migration 003) ;
-- `user_id` comparé en `uuid` (et non `::text`) : l'index sert aussi le filtre de `GET /ads`.
+**Done**
+- `(user_id, created_at)` index for the quota (migration 003);
+- `user_id` compared as a `uuid` (not `::text`): the index also serves the filter of `GET /ads`.
 
-**Pistes**
-- index `pg_trgm` sur `title` pour `ILIKE '%...%'`.
+**Leads**
+- `pg_trgm` index on `title` for `ILIKE '%...%'`.
 
-## 4. Cache des usernames
+## 4. Username cache
 
-**Constat** : `GET /ads/{id}` appelle users-api à chaque lecture.
+**Finding**: `GET /ads/{id}` calls users-api on every read.
 
-**Piste** : cache en mémoire avec TTL court, protégé contre les accès concurrents.
+**Lead**: in-memory cache with a short TTL, protected against concurrent access.
 
-## 5. Username dans `GET /ads`
+## 5. Username in `GET /ads`
 
-**Constat** : absent de la liste. L'ajouter coûterait un appel à users-api par annonce (N+1). Volumétrie à vérifier avant.
+**Finding**: missing from the list. Adding it would cost one users-api call per ad (N+1). Data volume to check first.
 
-**Pistes** : pagination d'abord, appels parallèles limités, cache, endpoint batch côté users-api.
+**Leads**: pagination first, bounded parallel calls, cache, batch endpoint on the users-api side.
 
-## 6. Robustesse
+## 6. `price` column in the database
 
-**Constat** : la taille des requêtes n'est pas limitée.
+**Finding**: the database still stores `price_cents` (integer). The API converts to euros on every read and write.
 
-**Piste** : `http.MaxBytesReader` dans `decodeBody` et nombre maximum d'annonces par import.
+**Done**: `price` exposed in the API, `price_cents` deprecated, conversion without float.
+
+**Leads**
+- keeping `price_cents` in the database remains valid: an integer in cents avoids rounding errors;
+- if a `price` column is wanted, first assess the data volume and the migration duration;
+- migration in several steps, without downtime
+
+## 7. Robustness
+
+**Finding**: request size is not limited.
+
+**Lead**: `http.MaxBytesReader` in `decodeBody` and a maximum number of ads per import.

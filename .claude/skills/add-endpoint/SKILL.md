@@ -1,25 +1,25 @@
 ---
 name: add-endpoint
-description: Recette pour ajouter un endpoint de bout en bout dans ads-api (méthode DAO, usecase, handler HTTP, route, erreurs RFC 9457, câblage). À utiliser pour créer une nouvelle route ou un nouveau usecase dans ad-service.
+description: Recipe to add an end-to-end endpoint in ads-api (DAO method, usecase, HTTP handler, route, RFC 9457 errors, wiring). Use it to create a new route or a new usecase in ad-service.
 ---
 
-# Ajouter un endpoint
+# Add an endpoint
 
-1. **DAO** : méthode dans `dao.Store` (`dao/dao.go`), puis dans `dao/postgres/postgres.go` (via `d.runner()`) et `dao/mock/mock.go`.
-2. **Usecase** : `usecase/<action>.go` avec type func + struct privée + `NewXxxFunc` (voir `docs/architecture.md`).
-3. **HTTP** : `http/<action>.go` (DTO + `handlerXxx`), champ dans `Usecases`, route dans `NewRouter` (`RequireAuth` si écriture).
-4. **Câblage** : `usecase.NewXxxFunc(...)` dans `main.go`.
-5. **Contrat** : `specs/openapi.yaml`. Nouvelle migration `NNN_*.sql` si le schéma change.
+1. **DAO**: method in `dao.Store` (`dao/dao.go`), then in `dao/postgres/postgres.go` (through `d.runner()`) and `dao/mock/mock.go`.
+2. **Usecase**: `usecase/<action>.go` with func type + private struct + `NewXxxFunc` (see `docs/architecture.md`).
+3. **HTTP**: `http/<action>.go` (DTO + `handlerXxx`), field in `Usecases`, route in `NewRouter` (`RequireAuth` for writes).
+4. **Wiring**: `usecase.NewXxxFunc(...)` in `main.go`.
+5. **Contract**: `specs/openapi.yaml`. New `NNN_*.sql` migration if the schema changes.
 
-## Erreurs
+## Errors
 ```go
-problem.Write(rw, r, problemAdNotFound, "")  // erreur attendue
-problem.WriteInternal(rw, r, err)             // 500 : logge, n'expose rien
+problem.Write(rw, r, problemAdNotFound, "")  // expected error
+problem.WriteInternal(rw, r, err)             // 500: logs, exposes nothing
 return
 ```
-Nouvelle erreur métier : sentinelle wrappée avec `%w` + `problem.Type` dans `http/problems.go` + `case errors.Is` dans le handler.
+New business error: sentinel wrapped with `%w` + `problem.Type` in `http/problems.go` + `case errors.Is` in the handler.
 
 ## Style
-- Acronymes en majuscules : `ID`, `URL`.
+- Acronyms in capitals: `ID`, `URL`.
 - `fmt.Errorf("unable to ...: %w", err)`.
-- Transaction : `Begin` → `defer tx.Rollback()` → … → `Commit`.
+- Transaction: `Begin` → `defer tx.Rollback()` → … → `Commit`.
