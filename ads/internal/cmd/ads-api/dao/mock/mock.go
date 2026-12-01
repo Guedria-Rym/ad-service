@@ -63,8 +63,8 @@ func (m *Mock) CreateAds(ctx context.Context, reqs []adsdao.CreateAdRequest) ([]
 }
 
 // DeleteAdByID returns the error set on the mock.
-func (m *Mock) DeleteAdByID(ctx context.Context, id domain.AdID) error {
-	return m.Called(ctx, id).Error(0)
+func (m *Mock) DeleteAdByID(ctx context.Context, id domain.AdID, ownerID domain.UserID) error {
+	return m.Called(ctx, id, ownerID).Error(0)
 }
 
 // CountRecentAds returns the count and the error set on the mock.

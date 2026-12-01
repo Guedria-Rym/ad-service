@@ -24,6 +24,9 @@ var (
 	problemUnknownOwner = problem.Type{
 		URI: "/problems/unknown-owner", Title: "The owner of the ad does not exist", Status: http.StatusBadRequest,
 	}
+	problemNotAdOwner = problem.Type{
+		URI: "/problems/not-ad-owner", Title: "Only the owner of the ad can do this", Status: http.StatusForbidden,
+	}
 	problemAdNotFound = problem.Type{
 		URI: "/problems/ad-not-found", Title: "The ad does not exist", Status: http.StatusNotFound,
 	}

@@ -8,7 +8,7 @@ Contrat détaillé : `ads/internal/cmd/ads-api/specs/openapi.yaml`.
 | `GET /ads/{id}`      | non  | Une annonce + `username` du propriétaire (users-api) |
 | `POST /ads`          | oui  | Création, quota de 5 annonces / 24 h glissantes (429) |
 | `POST /ads/import`   | oui  | Création en masse, tout ou rien, hors quota |
-| `DELETE /ads/{id}`   | oui  | Suppression, sans contrôle de propriétaire (à valider PO) |
+| `DELETE /ads/{id}`   | oui  | Suppression, par le propriétaire uniquement (sinon 403) |
 
 Règles :
 - **Auth fictive** : `Authorization` contient l'UUID de l'utilisateur, qui devient le propriétaire. UUID inconnu → 400 `unknown-owner`.

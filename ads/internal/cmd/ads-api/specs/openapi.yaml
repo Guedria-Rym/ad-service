@@ -147,8 +147,11 @@ paths:
 
     delete:
       summary: Delete an ad
+      description: Only the owner of the ad can delete it.
       operationId: deleteAd
       tags: [ads]
+      security:
+        - userID: []
       parameters:
         - name: adID
           in: path
@@ -162,6 +165,10 @@ paths:
           description: Ad deleted.
         "400":
           description: adID is not a valid integer.
+        "401":
+          description: Missing Authorization header.
+        "403":
+          description: The ad belongs to another user (problem type `/problems/not-ad-owner`).
         "404":
           description: No ad exists with this ID.
         "500":

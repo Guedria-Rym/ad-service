@@ -283,27 +283,47 @@ func TestTransaction(t *testing.T) {
 func TestDeleteAdByID(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("deletes the ad", func(t *testing.T) {
+	const owner = domain.UserID("00000000-0000-0000-0000-000000000001")
+
+	t.Run("deletes the ad of its owner", func(t *testing.T) {
 		dao, mock := newMockDAO(t)
-		mock.ExpectExec("DELETE FROM ads").
-			WithArgs(int64(42)).
+		mock.ExpectExec(`DELETE FROM ads WHERE id = \$1 AND user_id = \$2::uuid`).
+			WithArgs(int64(42), string(owner)).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
-		err := dao.DeleteAdByID(ctx, 42)
+		err := dao.DeleteAdByID(ctx, 42, owner)
 
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("returns ErrNotFound when no row matches", func(t *testing.T) {
+	t.Run("returns ErrNotFound when no ad has this identifier", func(t *testing.T) {
 		dao, mock := newMockDAO(t)
 		mock.ExpectExec("DELETE FROM ads").
-			WithArgs(int64(99)).
+			WithArgs(int64(99), string(owner)).
 			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT EXISTS`).
+			WithArgs(int64(99)).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
-		err := dao.DeleteAdByID(ctx, 99)
+		err := dao.DeleteAdByID(ctx, 99, owner)
 
 		assert.ErrorIs(t, err, adsdao.ErrNotFound)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns ErrNotOwner when the ad belongs to another user", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectExec("DELETE FROM ads").
+			WithArgs(int64(42), string(owner)).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT EXISTS`).
+			WithArgs(int64(42)).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
+		err := dao.DeleteAdByID(ctx, 42, owner)
+
+		assert.ErrorIs(t, err, adsdao.ErrNotOwner)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -311,12 +331,29 @@ func TestDeleteAdByID(t *testing.T) {
 		dao, mock := newMockDAO(t)
 		boom := errors.New("connection reset")
 		mock.ExpectExec("DELETE FROM ads").
+			WithArgs(int64(1), string(owner)).
+			WillReturnError(boom)
+
+		err := dao.DeleteAdByID(ctx, 1, owner)
+
+		assert.ErrorIs(t, err, boom)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns error when the existence check fails", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		boom := errors.New("connection reset")
+		mock.ExpectExec("DELETE FROM ads").
+			WithArgs(int64(1), string(owner)).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT EXISTS`).
 			WithArgs(int64(1)).
 			WillReturnError(boom)
 
-		err := dao.DeleteAdByID(ctx, 1)
+		err := dao.DeleteAdByID(ctx, 1, owner)
 
 		assert.ErrorIs(t, err, boom)
+		assert.NotErrorIs(t, err, adsdao.ErrNotFound)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }

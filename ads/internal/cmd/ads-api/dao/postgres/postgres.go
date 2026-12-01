@@ -276,11 +276,14 @@ func translateInsertError(err error) error {
 	return err
 }
 
-// DeleteAdByID deletes a single ad, or returns dao.ErrNotFound.
-func (d *DAO) DeleteAdByID(ctx context.Context, id domain.AdID) error {
-	const query = `DELETE FROM ads WHERE id = $1`
+// DeleteAdByID deletes a single ad owned by ownerID, or returns dao.ErrNotFound or dao.ErrNotOwner.
+//
+// The ownership is checked by the DELETE itself, so an ad can never be deleted by someone else, even if it changes
+// hands between two statements. The second query only tells why nothing was deleted.
+func (d *DAO) DeleteAdByID(ctx context.Context, id domain.AdID, ownerID domain.UserID) error {
+	const deleteQuery = `DELETE FROM ads WHERE id = $1 AND user_id = $2::uuid`
 
-	res, err := d.runner().ExecContext(ctx, query, int64(id))
+	res, err := d.runner().ExecContext(ctx, deleteQuery, int64(id), string(ownerID))
 	if err != nil {
 		return fmt.Errorf("unable to delete ad: %w", err)
 	}
@@ -290,11 +293,22 @@ func (d *DAO) DeleteAdByID(ctx context.Context, id domain.AdID) error {
 		return fmt.Errorf("unable to count deleted ads: %w", err)
 	}
 
-	if deleted == 0 {
-		return fmt.Errorf("unable to delete ad: %w", adsdao.ErrNotFound)
+	if deleted > 0 {
+		return nil
 	}
 
-	return nil
+	const existsQuery = `SELECT EXISTS (SELECT 1 FROM ads WHERE id = $1)`
+
+	var exists bool
+	if err := d.runner().QueryRowContext(ctx, existsQuery, int64(id)).Scan(&exists); err != nil {
+		return fmt.Errorf("unable to check whether ad exists: %w", err)
+	}
+
+	if exists {
+		return fmt.Errorf("unable to delete ad: %w", adsdao.ErrNotOwner)
+	}
+
+	return fmt.Errorf("unable to delete ad: %w", adsdao.ErrNotFound)
 }
 
 func scanAd(row *sql.Row) (domain.Ad, error) {

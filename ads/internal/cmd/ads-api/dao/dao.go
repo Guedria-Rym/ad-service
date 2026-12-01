@@ -18,8 +18,9 @@ type Store interface {
 	GetAdByID(ctx context.Context, id domain.AdID) (domain.Ad, error)
 	// SearchAds returns all ads matching the filters.
 	SearchAds(ctx context.Context, req SearchAdsRequest) ([]domain.Ad, error)
-	// DeleteAdByID deletes a single ad, or returns ErrNotFound.
-	DeleteAdByID(ctx context.Context, id domain.AdID) error
+	// DeleteAdByID deletes a single ad owned by ownerID. It returns ErrNotFound when no ad has this identifier, and
+	// ErrNotOwner when the ad belongs to another user.
+	DeleteAdByID(ctx context.Context, id domain.AdID, ownerID domain.UserID) error
 	// CountRecentAds returns how many ads the owner created in the last window, through CreateAd or CreateAds.
 	CountRecentAds(ctx context.Context, ownerID domain.UserID, window time.Duration) (int, error)
 }
@@ -65,6 +66,8 @@ const (
 	ErrNotFound sentinelError = "ad not found"
 	// ErrUnknownOwner is returned when an ad references a user that does not exist.
 	ErrUnknownOwner sentinelError = "unknown owner"
+	// ErrNotOwner is returned when a user acts on an ad that belongs to another user.
+	ErrNotOwner sentinelError = "ad owned by another user"
 )
 
 type sentinelError string
