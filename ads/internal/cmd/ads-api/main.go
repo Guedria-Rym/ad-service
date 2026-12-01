@@ -36,8 +36,8 @@ func run() error {
 	userClient := usersapi.NewClient(cfg.IdentityURL, cfg.IdentityTimeout)
 
 	router := http.NewRouter(http.Usecases{
-		CreateAd:     usecase.NewCreateAdFunc(adDAO),
-		ImportAds:    usecase.NewImportAdsFunc(adDAO),
+		CreateAd:     usecase.NewCreateAdFunc(adDAO, userClient),
+		ImportAds:    usecase.NewImportAdsFunc(adDAO, userClient),
 		GetAd:        usecase.NewGetAdByIDFunc(adDAO, userClient),
 		ListAds:      usecase.NewListAdsFunc(adDAO),
 		DeleteAdById: usecase.NewDeleteAdByIDFunc(adDAO),

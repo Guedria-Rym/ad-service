@@ -43,7 +43,7 @@ func TestCreateAd(t *testing.T) {
 		m.On("CreateAd", ctx, daoReq).Return(domain.AdID(7), nil).Once()
 		m.On("Commit").Return(nil).Once()
 
-		got, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		got, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		require.NoError(t, err)
 		assert.Equal(t, domain.AdID(7), got)
@@ -55,7 +55,7 @@ func TestCreateAd(t *testing.T) {
 		m.On("CreateAd", ctx, daoReq).Return(domain.AdID(7), nil).Once()
 		m.On("Commit").Return(nil).Once()
 
-		got, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		got, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		require.NoError(t, err)
 		assert.Equal(t, domain.AdID(7), got)
@@ -65,7 +65,7 @@ func TestCreateAd(t *testing.T) {
 		m := mock.New(t)
 		expectQuotaCheck(m, usecase.MaxPublishedAds)
 
-		_, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		_, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		assert.ErrorIs(t, err, usecase.ErrQuotaExceeded)
 		m.AssertNotCalled(t, "CreateAd")
@@ -78,7 +78,7 @@ func TestCreateAd(t *testing.T) {
 		expectQuotaCheck(m, 0)
 		m.On("CreateAd", ctx, daoReq).Return(domain.AdID(0), dbErr).Once()
 
-		_, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		_, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		require.Error(t, err)
 		assert.ErrorIs(t, err, dbErr)
@@ -93,7 +93,7 @@ func TestCreateAd(t *testing.T) {
 		m.On("CountRecentAds", ctx, ucReq.OwnerID, usecase.PublicationQuotaWindow).Return(0, dbErr).Once()
 		m.On("Rollback").Return(nil).Once()
 
-		_, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		_, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		assert.ErrorIs(t, err, dbErr)
 		m.AssertNotCalled(t, "CreateAd")
@@ -106,7 +106,7 @@ func TestCreateAd(t *testing.T) {
 		m.On("LockOwnerPublications", ctx, ucReq.OwnerID).Return(dbErr).Once()
 		m.On("Rollback").Return(nil).Once()
 
-		_, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		_, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		assert.ErrorIs(t, err, dbErr)
 		m.AssertNotCalled(t, "CountRecentAds")
@@ -117,7 +117,7 @@ func TestCreateAd(t *testing.T) {
 		dbErr := errors.New("pool exhausted")
 		m.On("Begin", ctx).Return(dbErr).Once()
 
-		_, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		_, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		assert.ErrorIs(t, err, dbErr)
 	})
@@ -129,7 +129,7 @@ func TestCreateAd(t *testing.T) {
 		m.On("CreateAd", ctx, daoReq).Return(domain.AdID(7), nil).Once()
 		m.On("Commit").Return(dbErr).Once()
 
-		_, err := usecase.NewCreateAdFunc(m)(ctx, ucReq)
+		_, err := usecase.NewCreateAdFunc(m, knownOwner(t, ctx, ucReq.OwnerID))(ctx, ucReq)
 
 		assert.ErrorIs(t, err, dbErr)
 	})

@@ -34,7 +34,7 @@ func TestImportAds(t *testing.T) {
 		m.On("Commit").Return(nil).Once()
 		m.On("Rollback").Return(nil).Maybe()
 
-		got, err := usecase.NewImportAdsFunc(m)(ctx, req)
+		got, err := usecase.NewImportAdsFunc(m, knownOwner(t, ctx, req.OwnerID))(ctx, req)
 
 		require.NoError(t, err)
 		assert.Equal(t, []domain.AdID{10, 11}, got)
@@ -47,7 +47,7 @@ func TestImportAds(t *testing.T) {
 		m.On("CreateAds", ctx, daoReqs).Return(nil, boom).Once()
 		m.On("Rollback").Return(nil).Once()
 
-		_, err := usecase.NewImportAdsFunc(m)(ctx, req)
+		_, err := usecase.NewImportAdsFunc(m, knownOwner(t, ctx, req.OwnerID))(ctx, req)
 
 		assert.ErrorIs(t, err, boom)
 		m.AssertNotCalled(t, "Commit")
@@ -61,7 +61,7 @@ func TestImportAds(t *testing.T) {
 		m.On("Commit").Return(boom).Once()
 		m.On("Rollback").Return(nil).Once()
 
-		got, err := usecase.NewImportAdsFunc(m)(ctx, req)
+		got, err := usecase.NewImportAdsFunc(m, knownOwner(t, ctx, req.OwnerID))(ctx, req)
 
 		assert.ErrorIs(t, err, boom)
 		assert.Nil(t, got)
@@ -72,7 +72,7 @@ func TestImportAds(t *testing.T) {
 		boom := errors.New("pool exhausted")
 		m.On("Begin", ctx).Return(boom).Once()
 
-		_, err := usecase.NewImportAdsFunc(m)(ctx, req)
+		_, err := usecase.NewImportAdsFunc(m, knownOwner(t, ctx, req.OwnerID))(ctx, req)
 
 		assert.ErrorIs(t, err, boom)
 		m.AssertNotCalled(t, "CreateAds")
@@ -81,7 +81,7 @@ func TestImportAds(t *testing.T) {
 	t.Run("does not touch the database when there is nothing to import", func(t *testing.T) {
 		m := mockdao.New(t)
 
-		got, err := usecase.NewImportAdsFunc(m)(ctx, usecase.ImportAdsRequest{OwnerID: "user-1"})
+		got, err := usecase.NewImportAdsFunc(m, knownOwner(t, ctx, req.OwnerID))(ctx, usecase.ImportAdsRequest{OwnerID: "user-1"})
 
 		require.NoError(t, err)
 		assert.Empty(t, got)
