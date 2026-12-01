@@ -2,12 +2,14 @@ package http
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/problem"
 )
 
 type listAdsItem struct {
@@ -55,7 +57,7 @@ func handlerListAds(listAds usecase.ListAdsFunc) http.HandlerFunc {
 		if raw := q.Get("min_price_cents"); raw != "" {
 			v, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil {
-				rw.WriteHeader(http.StatusBadRequest)
+				problem.Write(rw, r, problemInvalidQuery, fmt.Sprintf("min_price_cents %q is not an integer", raw))
 				return
 			}
 
@@ -65,7 +67,7 @@ func handlerListAds(listAds usecase.ListAdsFunc) http.HandlerFunc {
 		if raw := q.Get("max_price_cents"); raw != "" {
 			v, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil {
-				rw.WriteHeader(http.StatusBadRequest)
+				problem.Write(rw, r, problemInvalidQuery, fmt.Sprintf("max_price_cents %q is not an integer", raw))
 				return
 			}
 
@@ -74,7 +76,7 @@ func handlerListAds(listAds usecase.ListAdsFunc) http.HandlerFunc {
 
 		ads, err := listAds(r.Context(), req)
 		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
+			problem.WriteInternal(rw, r, err)
 			return
 		}
 

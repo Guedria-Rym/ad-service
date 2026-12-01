@@ -2,11 +2,15 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 
+	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/problem"
 )
 
 type importAdsBody struct {
@@ -22,7 +26,7 @@ func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 		var body importAdsBody
 		err := decodeBody(r, &body)
 		if err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+			problem.Write(rw, r, problemInvalidBody, err.Error())
 			return
 		}
 
@@ -30,7 +34,7 @@ func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 		for i, item := range body.Ads {
 			priceCents, err := item.priceCents()
 			if err != nil {
-				rw.WriteHeader(http.StatusBadRequest)
+				problem.Write(rw, r, problemInvalidPrice, fmt.Sprintf("ad %d: %s", i, err))
 				return
 			}
 
@@ -46,7 +50,13 @@ func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 			Ads:     ads,
 		})
 		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
+			if errors.Is(err, adsdao.ErrUnknownOwner) {
+				// The owner of the ads does not exist: the request is invalid, not a server failure.
+				problem.Write(rw, r, problemUnknownOwner, "")
+			} else {
+				problem.WriteInternal(rw, r, err)
+			}
+
 			return
 		}
 

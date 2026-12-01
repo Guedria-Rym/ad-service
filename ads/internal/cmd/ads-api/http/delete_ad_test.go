@@ -80,3 +80,20 @@ func TestHandlerDeleteAd(t *testing.T) {
 		})
 	}
 }
+
+func TestRouter_DeleteAdRequiresAuth(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(NewRouter(Usecases{
+		DeleteAdById: func(_ context.Context, _ domain.AdID) error {
+			called = true
+
+			return nil
+		},
+	}))
+	defer srv.Close()
+
+	resp := deleteRequest(t, srv.URL+"/ads/42")
+
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	assert.False(t, called, "the usecase must not run for an unauthenticated request")
+}

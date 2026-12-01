@@ -3,10 +3,13 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
+	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/problem"
 )
 
 type createAdBody struct {
@@ -34,13 +37,13 @@ func handlerCreateAd(createAd usecase.CreateAdFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		var body createAdBody
 		if err := decodeBody(r, &body); err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+			problem.Write(rw, r, problemInvalidBody, err.Error())
 			return
 		}
 
 		priceCents, err := body.priceCents()
 		if err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+			problem.Write(rw, r, problemInvalidPrice, err.Error())
 			return
 		}
 
@@ -48,13 +51,18 @@ func handlerCreateAd(createAd usecase.CreateAdFunc) http.HandlerFunc {
 			Title:      body.Title,
 			PriceCents: priceCents,
 			PhotoURL:   body.PhotoURL,
-			OwnerID:    middleware.UserIDFromHeader(r),
+			OwnerID:    middleware.UserIDFromRequest(r),
 		})
 		if err != nil {
-			if errors.Is(err, usecase.ErrQuotaExceeded) {
-				rw.WriteHeader(http.StatusTooManyRequests)
-			} else {
-				rw.WriteHeader(http.StatusInternalServerError)
+			switch {
+			case errors.Is(err, usecase.ErrQuotaExceeded):
+				problem.Write(rw, r, problemQuotaExceeded, fmt.Sprintf("at most %d ads can be published every %s",
+					usecase.MaxPublishedAds, usecase.PublicationQuotaWindow))
+			case errors.Is(err, adsdao.ErrUnknownOwner):
+				// The owner of the ad does not exist: the request is invalid, not a server failure.
+				problem.Write(rw, r, problemUnknownOwner, "")
+			default:
+				problem.WriteInternal(rw, r, err)
 			}
 
 			return
