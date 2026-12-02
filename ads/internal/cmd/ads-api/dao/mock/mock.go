@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
@@ -50,6 +51,32 @@ func (m *Mock) CreateAd(ctx context.Context, req adsdao.CreateAdRequest) (domain
 	adID, _ := args.Get(0).(domain.AdID)
 
 	return adID, args.Error(1)
+}
+
+// CreateAds returns the identifiers and the error set on the mock.
+func (m *Mock) CreateAds(ctx context.Context, reqs []adsdao.CreateAdRequest) ([]domain.AdID, error) {
+	args := m.Called(ctx, reqs)
+
+	ids, _ := args.Get(0).([]domain.AdID)
+
+	return ids, args.Error(1)
+}
+
+// DeleteAdByID returns the error set on the mock.
+func (m *Mock) DeleteAdByID(ctx context.Context, id domain.AdID, ownerID domain.UserID) error {
+	return m.Called(ctx, id, ownerID).Error(0)
+}
+
+// CountRecentAds returns the count and the error set on the mock.
+func (m *Mock) CountRecentAds(ctx context.Context, ownerID domain.UserID, window time.Duration) (int, error) {
+	args := m.Called(ctx, ownerID, window)
+
+	return args.Int(0), args.Error(1)
+}
+
+// LockOwnerPublications returns the error set on the mock.
+func (m *Mock) LockOwnerPublications(ctx context.Context, ownerID domain.UserID) error {
+	return m.Called(ctx, ownerID).Error(0)
 }
 
 // Begin returns the mock itself as the transaction, so expectations stay set on a single object, and the error set on the mock.

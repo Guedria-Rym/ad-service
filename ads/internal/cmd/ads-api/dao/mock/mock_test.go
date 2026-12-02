@@ -24,7 +24,7 @@ func TestMock_SearchAds(t *testing.T) {
 
 		got, err := m.SearchAds(ctx, req)
 
-		require.Error(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, want, got)
 	})
 
@@ -84,20 +84,21 @@ func TestMock_CreateAd(t *testing.T) {
 		assert.Equal(t, domain.AdID(7), got)
 	})
 
-	t.Run("returns ErrUnknownOwner when owner does not exist", func(t *testing.T) {
+	t.Run("returns the configured error", func(t *testing.T) {
 		m := mock.New(t)
 		req := adsdao.CreateAdRequest{
 			Title:      "bike",
 			PriceCents: 5000,
 			PhotoURL:   "https://example.com/bike.jpg",
-			OwnerID:    "ghost",
+			OwnerID:    "user-1",
 		}
+		boom := errors.New("db down")
 
-		m.On("CreateAd", ctx, req).Return(domain.AdID(0), adsdao.ErrUnknownOwner)
+		m.On("CreateAd", ctx, req).Return(domain.AdID(0), boom)
 
 		_, err := m.CreateAd(ctx, req)
 
-		assert.ErrorIs(t, err, adsdao.ErrUnknownOwner)
+		assert.ErrorIs(t, err, boom)
 	})
 }
 

@@ -2,11 +2,15 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 
+	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/problem"
 )
 
 type importAdsBody struct {
@@ -17,30 +21,48 @@ type importAdsResponse struct {
 	IDs []int64 `json:"ids"`
 }
 
-func handlerImportAds(createAd usecase.CreateAdFunc) http.HandlerFunc {
+func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		var body importAdsBody
-		if err := decodeBody(r, &body); err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+		err := decodeBody(r, &body)
+		if err != nil {
+			problem.Write(rw, r, problemInvalidBody, err.Error())
 			return
 		}
 
-		ownerID := domain.UserID(middleware.UserIDFromRequest(r))
-		ids := make([]int64, 0, len(body.Ads))
-
-		for _, item := range body.Ads {
-			adID, err := createAd(r.Context(), usecase.CreateAdRequest{
-				Title:      item.Title,
-				PriceCents: item.PriceCents,
-				PhotoURL:   item.PhotoURL,
-				OwnerID:    ownerID,
-			})
+		ads := make([]usecase.ImportedAd, len(body.Ads))
+		for i, item := range body.Ads {
+			priceCents, err := item.priceCents()
 			if err != nil {
-				rw.WriteHeader(http.StatusInternalServerError)
+				problem.Write(rw, r, problemInvalidPrice, fmt.Sprintf("ad %d: %s", i, err))
 				return
 			}
 
-			ids = append(ids, int64(adID))
+			ads[i] = usecase.ImportedAd{
+				Title:      item.Title,
+				PriceCents: priceCents,
+				PhotoURL:   item.PhotoURL,
+			}
+		}
+
+		adIDs, err := importAds(r.Context(), usecase.ImportAdsRequest{
+			OwnerID: domain.UserID(middleware.UserIDFromRequest(r)),
+			Ads:     ads,
+		})
+		if err != nil {
+			if errors.Is(err, adsdao.ErrUnknownOwner) {
+				// The owner of the ads does not exist: the request is invalid, not a server failure.
+				problem.Write(rw, r, problemUnknownOwner, "")
+			} else {
+				problem.WriteInternal(rw, r, err)
+			}
+
+			return
+		}
+
+		ids := make([]int64, len(adIDs))
+		for i, id := range adIDs {
+			ids[i] = int64(id)
 		}
 
 		rw.Header().Set("Content-Type", "application/json")

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
@@ -34,7 +33,7 @@ func TestSearchAds(t *testing.T) {
 			AddRow(int64(1), "bike", int64(5000), "https://example.com/bike.jpg", "user-1", createdAt).
 			AddRow(int64(2), "scooter", int64(12000), "https://example.com/scooter.jpg", "user-2", createdAt)
 		mock.ExpectQuery("SELECT").
-			WithArgs("", int64(0), int64(0), "").
+			WithArgs(nil, int64(0), int64(0), "").
 			WillReturnRows(rows)
 
 		got, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{})
@@ -48,10 +47,33 @@ func TestSearchAds(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("filters on the owner as a uuid", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		ownerID := "00000000-0000-0000-0000-000000000001"
+		mock.ExpectQuery(`user_id = \$1::uuid`).
+			WithArgs(ownerID, int64(0), int64(0), "").
+			WillReturnRows(sqlmock.NewRows(adCols))
+
+		_, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{OwnerID: domain.UserID(ownerID)})
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns nil without querying when the owner is not a uuid", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+
+		got, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{OwnerID: "user-1"})
+
+		require.NoError(t, err)
+		assert.Nil(t, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("returns nil when no ads match", func(t *testing.T) {
 		dao, mock := newMockDAO(t)
 		mock.ExpectQuery("SELECT").
-			WithArgs("", int64(0), int64(0), "bike").
+			WithArgs(nil, int64(0), int64(0), "bike").
 			WillReturnRows(sqlmock.NewRows(adCols))
 
 		got, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{Title: "bike"})
@@ -65,7 +87,7 @@ func TestSearchAds(t *testing.T) {
 		dao, mock := newMockDAO(t)
 		boom := errors.New("db down")
 		mock.ExpectQuery("SELECT").
-			WithArgs("", int64(0), int64(0), "").
+			WithArgs(nil, int64(0), int64(0), "").
 			WillReturnError(boom)
 
 		_, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{})
@@ -149,21 +171,7 @@ func TestCreateAd(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("returns ErrUnknownOwner on FK violation", func(t *testing.T) {
-		dao, mock := newMockDAO(t)
-		pgErr := &pgconn.PgError{Code: "23503"}
-		mock.ExpectQuery("INSERT").
-			WithArgs(req.Title, req.PriceCents, req.PhotoURL, string(req.OwnerID)).
-			WillReturnError(pgErr)
-
-		_, err := dao.CreateAd(ctx, req)
-
-		require.Error(t, err)
-		assert.ErrorIs(t, err, adsdao.ErrUnknownOwner)
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
-	t.Run("returns error on other failures", func(t *testing.T) {
+	t.Run("returns error on failure", func(t *testing.T) {
 		dao, mock := newMockDAO(t)
 		boom := errors.New("db down")
 		mock.ExpectQuery("INSERT").
@@ -174,7 +182,6 @@ func TestCreateAd(t *testing.T) {
 
 		require.Error(t, err)
 		assert.ErrorIs(t, err, boom)
-		assert.NotErrorIs(t, err, adsdao.ErrUnknownOwner)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
@@ -277,5 +284,140 @@ func TestTransaction(t *testing.T) {
 
 		require.Error(t, dao.Commit())
 		require.Error(t, dao.Rollback())
+	})
+}
+
+func TestDeleteAdByID(t *testing.T) {
+	ctx := context.Background()
+
+	const owner = domain.UserID("00000000-0000-0000-0000-000000000001")
+
+	t.Run("deletes the ad of its owner", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectExec(`DELETE FROM ads WHERE id = \$1 AND user_id = \$2::uuid`).
+			WithArgs(int64(42), string(owner)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		err := dao.DeleteAdByID(ctx, 42, owner)
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns ErrNotFound when no ad has this identifier", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectExec("DELETE FROM ads").
+			WithArgs(int64(99), string(owner)).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT EXISTS`).
+			WithArgs(int64(99)).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+		err := dao.DeleteAdByID(ctx, 99, owner)
+
+		assert.ErrorIs(t, err, adsdao.ErrNotFound)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns ErrNotOwner when the ad belongs to another user", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectExec("DELETE FROM ads").
+			WithArgs(int64(42), string(owner)).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT EXISTS`).
+			WithArgs(int64(42)).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
+		err := dao.DeleteAdByID(ctx, 42, owner)
+
+		assert.ErrorIs(t, err, adsdao.ErrNotOwner)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns error on exec failure", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		boom := errors.New("connection reset")
+		mock.ExpectExec("DELETE FROM ads").
+			WithArgs(int64(1), string(owner)).
+			WillReturnError(boom)
+
+		err := dao.DeleteAdByID(ctx, 1, owner)
+
+		assert.ErrorIs(t, err, boom)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns error when the existence check fails", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		boom := errors.New("connection reset")
+		mock.ExpectExec("DELETE FROM ads").
+			WithArgs(int64(1), string(owner)).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`SELECT EXISTS`).
+			WithArgs(int64(1)).
+			WillReturnError(boom)
+
+		err := dao.DeleteAdByID(ctx, 1, owner)
+
+		assert.ErrorIs(t, err, boom)
+		assert.NotErrorIs(t, err, adsdao.ErrNotFound)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestCountRecentAds(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("counts the ads of the owner created in the window", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectQuery(`SELECT count\(\*\) FROM ads WHERE user_id = \$1::uuid AND created_at > now\(\) - make_interval\(secs => \$2\)`).
+			WithArgs("user-1", float64(86400)).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+
+		got, err := dao.CountRecentAds(ctx, "user-1", 24*time.Hour)
+
+		require.NoError(t, err)
+		assert.Equal(t, 3, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns error on failure", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		boom := errors.New("db down")
+		mock.ExpectQuery("SELECT count").WillReturnError(boom)
+
+		_, err := dao.CountRecentAds(ctx, "user-1", 24*time.Hour)
+
+		assert.ErrorIs(t, err, boom)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestLockOwnerPublications(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("takes a transaction advisory lock keyed on the owner", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+		mock.ExpectBegin()
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)`).
+			WithArgs("ads.publications:user-1").
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectRollback()
+
+		tx, err := dao.Begin(ctx)
+		require.NoError(t, err)
+
+		require.NoError(t, tx.LockOwnerPublications(ctx, "user-1"))
+		require.NoError(t, tx.Rollback())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("refuses to lock outside a transaction", func(t *testing.T) {
+		dao, mock := newMockDAO(t)
+
+		err := dao.LockOwnerPublications(ctx, "user-1")
+
+		require.Error(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }

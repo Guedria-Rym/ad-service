@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
@@ -108,17 +109,29 @@ func (d *DAO) Rollback() error {
 }
 
 // SearchAds returns all ads matching the filters.
+//
+// user_id is compared as a uuid, not cast to text, so that the index on user_id can serve the filter.
 func (d *DAO) SearchAds(ctx context.Context, req adsdao.SearchAdsRequest) ([]domain.Ad, error) {
 	const query = `
 		SELECT ` + adColumns + `
 		FROM ads
-		WHERE ($1 = '' OR user_id::text = $1)
+		WHERE ($1::uuid IS NULL OR user_id = $1::uuid)
 		  AND ($2 = 0 OR price_cents >= $2)
 		  AND ($3 = 0 OR price_cents <= $3)
 		  AND ($4 = '' OR title ILIKE '%' || $4 || '%')`
 
+	// A NULL owner means no filter on it.
+	var ownerID pgtype.UUID
+	if req.OwnerID != "" {
+		if err := ownerID.Scan(string(req.OwnerID)); err != nil {
+			// Not a uuid, so no ad can belong to it. Answer an empty list, as the former text comparison did,
+			// instead of letting the uuid cast fail in the database.
+			return nil, nil
+		}
+	}
+
 	rows, err := d.runner().QueryContext(ctx, query,
-		req.OwnerID,
+		ownerID,
 		req.MinPriceCents,
 		req.MaxPriceCents,
 		req.Title,
@@ -167,15 +180,137 @@ func (d *DAO) CreateAd(ctx context.Context, req adsdao.CreateAdRequest) (domain.
 	var id domain.AdID
 	err := d.runner().QueryRowContext(ctx, query, req.Title, req.PriceCents, req.PhotoURL, string(req.OwnerID)).Scan(&id)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-			return 0, fmt.Errorf("unable to create ad: %w", adsdao.ErrUnknownOwner)
-		}
-
 		return 0, fmt.Errorf("unable to create ad: %w", err)
 	}
 
 	return id, nil
+}
+
+// CreateAds inserts every ad in a single statement and returns the generated identifiers in the order of reqs.
+//
+// The rows are passed as one array per column and expanded with unnest, so the statement always has 4 parameters
+// whatever the number of ads (PostgreSQL caps a statement at 65535 parameters).
+func (d *DAO) CreateAds(ctx context.Context, reqs []adsdao.CreateAdRequest) ([]domain.AdID, error) {
+	if len(reqs) == 0 {
+		return []domain.AdID{}, nil
+	}
+
+	// Rows are inserted in the order of reqs (ORDER BY ord), so the sequence hands them increasing identifiers.
+	// RETURNING itself does not guarantee any order, which is why the identifiers are sorted below.
+	const query = `
+		INSERT INTO ads (title, price_cents, photo_url, user_id)
+		SELECT t.title, t.price_cents, t.photo_url, t.user_id
+		FROM unnest($1::text[], $2::bigint[], $3::text[], $4::uuid[])
+			WITH ORDINALITY AS t(title, price_cents, photo_url, user_id, ord)
+		ORDER BY t.ord
+		RETURNING id`
+
+	titles := make([]string, len(reqs))
+	pricesCents := make([]int64, len(reqs))
+	photoURLs := make([]string, len(reqs))
+	ownerIDs := make([]string, len(reqs))
+	for i, req := range reqs {
+		titles[i] = req.Title
+		pricesCents[i] = req.PriceCents
+		photoURLs[i] = req.PhotoURL
+		ownerIDs[i] = string(req.OwnerID)
+	}
+
+	rows, err := d.runner().QueryContext(ctx, query, titles, pricesCents, photoURLs, ownerIDs)
+	if err != nil {
+		return nil, fmt.Errorf("unable to create ads: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	ids := make([]domain.AdID, 0, len(reqs))
+	for rows.Next() {
+		var id domain.AdID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("unable to read created ad id: %w", err)
+		}
+
+		ids = append(ids, id)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("unable to create ads: %w", err)
+	}
+
+	if len(ids) != len(reqs) {
+		return nil, fmt.Errorf("unable to create ads: %d ads requested, %d created", len(reqs), len(ids))
+	}
+
+	slices.Sort(ids)
+
+	return ids, nil
+}
+
+// CountRecentAds returns how many ads the owner created in the last window, whatever the way they were created. The
+// window is evaluated with the database clock, the one that sets created_at.
+func (d *DAO) CountRecentAds(ctx context.Context, ownerID domain.UserID, window time.Duration) (int, error) {
+	const query = `
+		SELECT count(*)
+		FROM ads
+		WHERE user_id = $1::uuid
+		  AND created_at > now() - make_interval(secs => $2)`
+
+	var count int
+	if err := d.runner().QueryRowContext(ctx, query, string(ownerID), window.Seconds()).Scan(&count); err != nil {
+		return 0, fmt.Errorf("unable to count recent ads: %w", err)
+	}
+
+	return count, nil
+}
+
+// LockOwnerPublications takes a transaction-level advisory lock keyed on the owner. PostgreSQL releases it on
+// commit or rollback, so it must be called inside a transaction: outside of one it would be released at once.
+func (d *DAO) LockOwnerPublications(ctx context.Context, ownerID domain.UserID) error {
+	if d.tx == nil {
+		return errors.New("unable to lock owner publications outside a transaction")
+	}
+
+	const query = `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`
+
+	if _, err := d.tx.ExecContext(ctx, query, "ads.publications:"+string(ownerID)); err != nil {
+		return fmt.Errorf("unable to lock owner publications: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteAdByID deletes a single ad owned by ownerID, or returns dao.ErrNotFound or dao.ErrNotOwner.
+//
+// The ownership is checked by the DELETE itself, so an ad can never be deleted by someone else, even if it changes
+// hands between two statements. The second query only tells why nothing was deleted.
+func (d *DAO) DeleteAdByID(ctx context.Context, id domain.AdID, ownerID domain.UserID) error {
+	const deleteQuery = `DELETE FROM ads WHERE id = $1 AND user_id = $2::uuid`
+
+	res, err := d.runner().ExecContext(ctx, deleteQuery, int64(id), string(ownerID))
+	if err != nil {
+		return fmt.Errorf("unable to delete ad: %w", err)
+	}
+
+	deleted, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("unable to count deleted ads: %w", err)
+	}
+
+	if deleted > 0 {
+		return nil
+	}
+
+	const existsQuery = `SELECT EXISTS (SELECT 1 FROM ads WHERE id = $1)`
+
+	var exists bool
+	if err := d.runner().QueryRowContext(ctx, existsQuery, int64(id)).Scan(&exists); err != nil {
+		return fmt.Errorf("unable to check whether ad exists: %w", err)
+	}
+
+	if exists {
+		return fmt.Errorf("unable to delete ad: %w", adsdao.ErrNotOwner)
+	}
+
+	return fmt.Errorf("unable to delete ad: %w", adsdao.ErrNotFound)
 }
 
 func scanAd(row *sql.Row) (domain.Ad, error) {

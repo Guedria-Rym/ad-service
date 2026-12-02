@@ -2,7 +2,7 @@ openapi: "3.0.3"
 
 info:
   title: Ads API
-  description: Classified ads — list, read, and create ads.
+  description: Classified ads — list, read, create, bulk import and delete ads.
   version: "1.0.0"
 
 servers:
@@ -37,9 +37,30 @@ paths:
           schema:
             type: string
           example: "00000000-0000-0000-0000-000000000001"
+        - name: min_price
+          in: query
+          description: >
+            Inclusive lower bound on the price, in euros with at most 2 decimals. 0 means no lower bound. When
+            `min_price_cents` is also given, both must describe the same amount.
+          schema:
+            type: number
+            format: double
+            minimum: 0
+          example: 50
+        - name: max_price
+          in: query
+          description: >
+            Inclusive upper bound on the price, in euros with at most 2 decimals. 0 means no upper bound. When
+            `max_price_cents` is also given, both must describe the same amount.
+          schema:
+            type: number
+            format: double
+            minimum: 0
+          example: 500
         - name: min_price_cents
           in: query
-          description: Inclusive lower bound on the price (in cents). 0 means no lower bound.
+          deprecated: true
+          description: Deprecated, use `min_price`. Inclusive lower bound on the price (in cents). 0 means no lower bound.
           schema:
             type: integer
             format: int64
@@ -47,7 +68,8 @@ paths:
           example: 5000
         - name: max_price_cents
           in: query
-          description: Inclusive upper bound on the price (in cents). 0 means no upper bound.
+          deprecated: true
+          description: Deprecated, use `max_price`. Inclusive upper bound on the price (in cents). 0 means no upper bound.
           schema:
             type: integer
             format: int64
@@ -61,10 +83,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListAdsResponse"
         "400":
-          description: Invalid query parameter (e.g. non-numeric price).
+          description: >
+            Invalid query parameter (e.g. non-numeric price, price with more than 2 decimals, or a bound in euros
+            that does not match its `_cents` counterpart).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: /problems/invalid-query
+                title: A query parameter is invalid
+                status: 400
+                detail: "min_price: price must be a decimal number of euros with at most 2 decimals: got \"19.999\""
+                instance: /ads
+        "500":
+          $ref: "#/components/responses/InternalError"
 
     post:
       summary: Create an ad
+      description: >
+        Refused with a 429 when the user already has 5 ads created in the last 24 hours (rolling window). Ads created
+        by the bulk import count in these 5, but the bulk import itself is not limited.
       operationId: createAd
       tags: [ads]
       security:
@@ -83,11 +122,109 @@ paths:
               schema:
                 $ref: "#/components/schemas/CreateAdResponse"
         "400":
-          description: Malformed or unknown request body field.
+          description: >
+            Malformed or unknown request body field (`/problems/invalid-body`), invalid `price` or `price` and
+            `price_cents` that do not match (`/problems/invalid-price`), or owner unknown to the identity service
+            (`/problems/unknown-owner`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                invalidBody:
+                  value:
+                    type: /problems/invalid-body
+                    title: The request body is invalid
+                    status: 400
+                    detail: "unable to decode request body: json: unknown field \"created_at\""
+                    instance: /ads
+                invalidPrice:
+                  value:
+                    type: /problems/invalid-price
+                    title: The price is invalid
+                    status: 400
+                    detail: "price must be a decimal number of euros with at most 2 decimals: got \"19.999\""
+                    instance: /ads
+                unknownOwner:
+                  value:
+                    type: /problems/unknown-owner
+                    title: The owner of the ad does not exist
+                    status: 400
+                    instance: /ads
         "401":
-          description: Missing Authorization header.
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: The user already has 5 ads created in the last 24 hours.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: /problems/quota-exceeded
+                title: The ad publication quota is exceeded
+                status: 429
+                detail: at most 5 ads can be published every 24h0m0s
+                instance: /ads
         "500":
-          description: Unexpected server error.
+          $ref: "#/components/responses/InternalError"
+
+  /ads/import:
+    post:
+      summary: Import ads in bulk
+      description: >
+        Creates every ad of the request for the authenticated user, all or nothing: when the import fails, no ad is
+        created. The publication quota of `POST /ads` does not apply, but the imported ads count in it.
+      operationId: importAds
+      tags: [ads]
+      security:
+        - userID: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportAdsBody"
+      responses:
+        "201":
+          description: Every ad was created. The identifiers are in the order of the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportAdsResponse"
+        "400":
+          description: >
+            Malformed or unknown request body field (`/problems/invalid-body`), invalid price on one of the ads
+            (`/problems/invalid-price`, `detail` gives its index), or owner unknown to the identity service
+            (`/problems/unknown-owner`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                invalidBody:
+                  value:
+                    type: /problems/invalid-body
+                    title: The request body is invalid
+                    status: 400
+                    detail: "unable to decode request body: json: unknown field \"created_at\""
+                    instance: /ads/import
+                invalidPrice:
+                  value:
+                    type: /problems/invalid-price
+                    title: The price is invalid
+                    status: 400
+                    detail: "ad 1: price must be a decimal number of euros with at most 2 decimals: got \"19.999\""
+                    instance: /ads/import
+                unknownOwner:
+                  value:
+                    type: /problems/unknown-owner
+                    title: The owner of the ad does not exist
+                    status: 400
+                    instance: /ads/import
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /ads/{adID}:
     get:
@@ -104,17 +241,55 @@ paths:
           example: 1
       responses:
         "200":
-          description: The requested ad.
+          description: The requested ad, with the nickname of its owner.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Ad"
+                $ref: "#/components/schemas/GetAdResponse"
         "400":
-          description: adID is not a valid integer.
+          $ref: "#/components/responses/InvalidAdID"
         "404":
-          description: No ad exists with this ID.
+          $ref: "#/components/responses/AdNotFound"
         "500":
-          description: Unexpected server error.
+          $ref: "#/components/responses/InternalError"
+
+    delete:
+      summary: Delete an ad
+      description: Only the owner of the ad can delete it.
+      operationId: deleteAd
+      tags: [ads]
+      security:
+        - userID: []
+      parameters:
+        - name: adID
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          example: 1
+      responses:
+        "204":
+          description: Ad deleted.
+        "400":
+          $ref: "#/components/responses/InvalidAdID"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The ad belongs to another user.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: /problems/not-ad-owner
+                title: Only the owner of the ad can do this
+                status: 403
+                instance: /ads/42
+        "404":
+          $ref: "#/components/responses/AdNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
 components:
   securitySchemes:
@@ -124,10 +299,98 @@ components:
       name: Authorization
       description: The caller's user ID. No token validation is performed — the value is used as-is as the owner identifier.
 
+  responses:
+    Unauthorized:
+      description: Missing Authorization header.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            detail: the Authorization header must carry the user ID
+            instance: /ads
+    InvalidAdID:
+      description: adID is not a valid integer.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: /problems/invalid-ad-id
+            title: The ad identifier is invalid
+            status: 400
+            detail: ad id "abc" is not a number
+            instance: /ads/abc
+    AdNotFound:
+      description: No ad exists with this ID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: /problems/ad-not-found
+            title: The ad does not exist
+            status: 404
+            instance: /ads/42
+    InternalError:
+      description: Unexpected server error. The cause is logged by the server and never returned to the client.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Internal Server Error
+            status: 500
+            instance: /ads/42
+
   schemas:
+    Problem:
+      type: object
+      description: >
+        Error response in the "Problem Details for HTTP APIs" format (RFC 9457), served as
+        `application/problem+json`. Clients tell problems apart with `type`, which never changes once published;
+        `title` and `detail` are meant for humans.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          description: >
+            Identifies the kind of problem. `about:blank` means the problem has no meaning beyond its HTTP status.
+          enum:
+            - about:blank
+            - /problems/invalid-body
+            - /problems/invalid-price
+            - /problems/invalid-ad-id
+            - /problems/invalid-query
+            - /problems/unknown-owner
+            - /problems/not-ad-owner
+            - /problems/ad-not-found
+            - /problems/quota-exceeded
+          example: /problems/ad-not-found
+        title:
+          type: string
+          description: Short summary of the problem type. Identical for every occurrence of the same type.
+          example: The ad does not exist
+        status:
+          type: integer
+          description: HTTP status code of the response.
+          example: 404
+        detail:
+          type: string
+          description: Explanation specific to this occurrence. Absent when the title says it all, and on 500.
+          example: ad id "abc" is not a number
+        instance:
+          type: string
+          description: Path of the request that caused the problem.
+          example: /ads/42
+
     Ad:
       type: object
-      required: [id, title, price_cents, photo_url, user_id, created_at]
+      required: [id, title, price, price_cents, photo_url, user_id, created_at]
       properties:
         id:
           type: integer
@@ -136,10 +399,16 @@ components:
         title:
           type: string
           example: mountain bike
+        price:
+          type: number
+          format: double
+          description: Price in euros, with at most 2 decimals.
+          example: 150.00
         price_cents:
           type: integer
           format: int64
-          description: Price in euro cents.
+          deprecated: true
+          description: Deprecated, use `price`. Price in euro cents.
           example: 15000
         photo_url:
           type: string
@@ -152,6 +421,20 @@ components:
           format: date-time
           example: "2024-01-15T10:00:00Z"
 
+    GetAdResponse:
+      allOf:
+        - $ref: "#/components/schemas/Ad"
+        - type: object
+          required: [username]
+          properties:
+            username:
+              type: string
+              nullable: true
+              description: >
+                Nickname of the owner, from the identity service. `null` when the identity service is unavailable
+                or does not know the user: the ad is still returned.
+              example: alice
+
     ListAdsResponse:
       type: object
       required: [ads]
@@ -163,19 +446,50 @@ components:
 
     CreateAdBody:
       type: object
-      required: [title, price_cents, photo_url]
+      description: >
+        Give the price with `price`. The deprecated `price_cents` is still accepted. When both are given they
+        must describe the same amount (`price` × 100 = `price_cents`), otherwise the request is rejected with a 400.
+      required: [title, photo_url]
       properties:
         title:
           type: string
           example: mountain bike
+        price:
+          type: number
+          format: double
+          description: Price in euros, with at most 2 decimals and without exponent notation.
+          example: 150.00
         price_cents:
           type: integer
           format: int64
-          description: Price in euro cents.
+          deprecated: true
+          description: Deprecated, use `price`. Price in euro cents.
           example: 15000
         photo_url:
           type: string
           example: https://example.com/bike.jpg
+
+    ImportAdsBody:
+      type: object
+      required: [ads]
+      properties:
+        ads:
+          type: array
+          description: The ads to create. Each one follows the same rules as the body of `POST /ads`.
+          items:
+            $ref: "#/components/schemas/CreateAdBody"
+
+    ImportAdsResponse:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          description: Generated identifiers, in the order of the request. Empty when the request has no ad.
+          items:
+            type: integer
+            format: int64
+          example: [42, 43]
 
     CreateAdResponse:
       type: object
