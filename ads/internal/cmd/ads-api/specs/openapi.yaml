@@ -457,11 +457,13 @@ components:
         price:
           type: number
           format: double
-          description: Price in euros, with at most 2 decimals and without exponent notation.
+          minimum: 0
+          description: Price in euros, with at most 2 decimals and without exponent notation. 0 for a free ad.
           example: 150.00
         price_cents:
           type: integer
           format: int64
+          minimum: 0
           deprecated: true
           description: Deprecated, use `price`. Price in euro cents.
           example: 15000
