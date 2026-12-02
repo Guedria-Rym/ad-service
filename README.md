@@ -37,9 +37,9 @@ There are 2 entities in this sample:
 
 | Method | Path          | Auth | Description                                                                       |
 |--------|---------------|------|-----------------------------------------------------------------------------------|
-| `POST` | `/ads`        | yes | Create an ad (at most 5 per user per rolling 24h, see `429`)                      |
-| `GET` | `/ads/{id}`   | no | Get a single ad, with its owner's `username` (from the identity service)          |
-| `GET` | `/ads`        | no | List ads (filterable by `title`, `user_id`, `min_price`, `max_price`) |
+| `POST` | `/ads`        | yes | Create an ad                                                                      |
+| `GET` | `/ads/{id}`   | no | Get a single ad                                                                   |
+| `GET` | `/ads`        | no | List ads (filterable by `title`, `user_id`, `min_price_cents`, `max_price_cents`) |
 | `POST` | `/ads/import` | yes | Bulk ad import                                                                    |
 
 ```bash
@@ -47,7 +47,7 @@ There are 2 entities in this sample:
 curl -s -v http://localhost:8080/health
 
 # List ads (with optional filters)
-curl -s 'http://localhost:8080/ads?title=bike&min_price=10'
+curl -s 'http://localhost:8080/ads?title=bike&min_price_cents=1000'
 
 # Get a single ad
 curl -s http://localhost:8080/ads/1
@@ -56,7 +56,7 @@ curl -s http://localhost:8080/ads/1
 curl -s -X POST http://localhost:8080/ads \
   -H 'Authorization: 00000000-0000-0000-0000-000000000001' \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Mountain bike","price_cents":12000,"price":120.00,"photo_url":"https://example.com/photos/bike.jpg"}'
+  -d '{"title":"Mountain bike","price_cents":12000,"photo_url":"https://example.com/photos/bike.jpg"}'
 ```
 
 ## Authentication

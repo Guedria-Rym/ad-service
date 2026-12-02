@@ -64,7 +64,8 @@ type CreateAdRequest struct {
 const (
 	// ErrNotFound is returned when no ad matches the requested identifier.
 	ErrNotFound sentinelError = "ad not found"
-	// ErrUnknownOwner is returned when an ad references a user that does not exist.
+	// ErrUnknownOwner is returned when the owner of an ad is unknown to the identity service. The database cannot
+	// detect it: users live in another service, so there is no foreign key on ads.user_id.
 	ErrUnknownOwner sentinelError = "unknown owner"
 	// ErrNotOwner is returned when a user acts on an ad that belongs to another user.
 	ErrNotOwner sentinelError = "ad owned by another user"
